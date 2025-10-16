@@ -1,0 +1,274 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>Dog Run 3D — Vật cản là xương 🐶🦴</title>
+
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{height:100%}
+body{
+  display:flex;align-items:center;justify-content:center;
+  background:linear-gradient(#87CEEB,#bfe9ff);
+  font-family:Arial,sans-serif;
+}
+.game-wrap{
+  width:1200px;max-width:98vw;
+  height:400px;max-height:95vh;
+  background:linear-gradient(#eaf6ff,#fff);
+  border-radius:12px;box-shadow:0 10px 30px rgba(0,0,0,0.15);
+  padding:16px;display:flex;flex-direction:column;
+  overflow:hidden;
+}
+header{display:flex;justify-content:space-between;align-items:center;margin-bottom:8px}
+header h1{font-size:18px}
+.controls{font-size:14px;color:#444}
+canvas{background:linear-gradient(#87CEEB, #cdefff);
+  border-radius:8px;display:block;width:100%;height:auto;}
+.info{margin-top:8px;display:flex;justify-content:space-between;align-items:center;color:#333}
+.btn{background:#ffecb3;padding:6px 10px;border-radius:6px;border:1px solid #f0d78f;cursor:pointer}
+.small{font-size:13px;color:#666}
+
+/* --- MEDIA QUERIES --- */
+
+/* Điện thoại dọc */
+@media (max-width: 480px) and (orientation: portrait) {
+  :root{--scale:0.5;}
+  .game-wrap{width:95vw;height:45vh;padding:8px;}
+  canvas{height:calc(100% - 60px);}
+  header h1{font-size:14px;}
+  .controls{font-size:12px;}
+  .info{font-size:12px;}
+}
+
+/* Điện thoại ngang */
+@media (max-width: 768px) and (orientation: landscape) {
+  :root{--scale:0.6;}
+  .game-wrap{width:95vw;height:40vh;padding:8px;}
+  canvas{height:calc(100% - 60px);}
+  header h1{font-size:14px;}
+  .controls{font-size:12px;}
+  .info{font-size:12px;}
+}
+
+/* Máy tính bảng */
+@media (max-width: 1024px) {
+  :root{--scale:0.8;}
+  .game-wrap{width:90vw;height:60vh;}
+  canvas{height:calc(100% - 70px);}
+}
+</style>
+</head>
+<body>
+<div class="game-wrap">
+<header>
+<h1>🐶 Dog Run 3D — Nhấn Space để nhảy</h1>
+<div class="controls small">Space / Click / Tap = Nhảy = Chơi lại</div>
+</header>
+
+<canvas id="game" width="868" height="200"></canvas>
+
+<div class="info">
+  <div>Score: <span id="score">0</span></div>
+  <div>High Score: <span id="highscore">0</span></div>
+  <div><button id="restart" class="btn">Chơi lại (R)</button></div>
+</div>
+</div>
+
+<audio id="bgm" src="music/video-game-boss-fiight-259885.mp3" loop></audio>
+<audio id="jumpSound" src="music/mouse-click-290204.mp3"></audio>
+<audio id="hitSound" src="music/game-over-39-199830.mp3"></audio>
+
+<script>
+const canvas = document.getElementById('game');
+const ctx = canvas.getContext('2d');
+const scoreEl = document.getElementById('score');
+const highScoreEl = document.getElementById('highscore');
+const restartBtn = document.getElementById('restart');
+
+const bgm = document.getElementById('bgm');
+const jumpSound = document.getElementById('jumpSound');
+const hitSound = document.getElementById('hitSound');
+
+const W = canvas.width, H = canvas.height;
+
+let gameSpeed = 6, gravity = 0.7, frame = 0, score = 0, running = true;
+
+// Lấy scale từ CSS
+let scale = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--scale')) || 1;
+
+const dogImg = new Image();
+dogImg.src = 'img/—Pngtree—dog 3d transparent image_20209444.png';
+
+const boneImg = new Image();
+boneImg.src = 'img/bone-emoji-clipart-lg.png';
+
+let highScore = parseInt(localStorage.getItem('highScore')) || 0;
+highScoreEl.textContent = highScore;
+
+const dog = {
+  x:60, y:H-40-64*scale, w:64*scale, h:64*scale, vy:0, jumpForce:-12*scale, grounded:true,
+  draw(){
+    ctx.fillStyle='rgba(0,0,0,0.2)';
+    ctx.beginPath();
+    ctx.ellipse(this.x+this.w/2,H-40+4*scale,this.w/2,8*scale,0,0,Math.PI*2);
+    ctx.fill();
+    ctx.drawImage(dogImg,this.x,this.y,this.w,this.h);
+  },
+  update(){
+    this.vy += gravity;
+    this.y += this.vy;
+    const groundY = H-40-this.h;
+    if(this.y>groundY){this.y=groundY;this.vy=0;this.grounded=true;}
+    else this.grounded=false;
+  },
+  jump(){
+    if(this.grounded){
+      this.vy=this.jumpForce;
+      this.grounded=false;
+      jumpSound.currentTime=0;
+      jumpSound.play();
+    }
+  }
+};
+
+const obstacles = [];
+function spawnObstacle(){
+  const size = (25 + Math.random() * 15) * scale;
+  obstacles.push({
+    x: W + 20,
+    y: H - 40 - size,
+    w: size,
+    h: size
+  });
+}
+
+function drawGround(){
+  const groundY=H-40;
+  ctx.fillStyle='#6b3d1a';
+  ctx.fillRect(0,groundY,W,40);
+  ctx.fillStyle='#3aa34a';
+  for(let i=0;i<W;i+=24){ctx.fillRect(i,groundY,12,6);}
+}
+
+function rectsIntersect(a,b){
+  return a.x<b.x+b.w && a.x+a.w>b.x && a.y<b.y+b.h && a.y+a.h>b.y;
+}
+
+function gameOver(){
+  running=false;
+  hitSound.currentTime=0;
+  hitSound.play();
+  bgm.pause();
+
+  if (score > highScore) {
+    highScore = score;
+    localStorage.setItem('highScore', highScore);
+  }
+  highScoreEl.textContent = highScore;
+
+  ctx.fillStyle='rgba(0,0,0,0.6)';
+  ctx.fillRect(0,0,W,H);
+  ctx.fillStyle='#fff';
+  ctx.font='28px Arial';
+  ctx.textAlign='center';
+  ctx.fillText('GAME OVER',W/2,H/2-10);
+  ctx.font='16px Arial';
+  ctx.fillText('Nhấn SPACE để chơi lại',W/2,H/2+16);
+}
+
+function reset(){
+  obstacles.length=0;
+  gameSpeed=6;
+  frame=0;
+  score=0;
+  scoreEl.textContent=0;
+  dog.y=H-40-dog.h;
+  dog.vy=0;
+  running=true;
+  spawnTimer=0;
+  bgm.currentTime=0;
+  bgm.play();
+  requestAnimationFrame(loop);
+}
+
+let spawnTimer=0;
+let lastSpeedUp = 0;
+
+function loop() {
+  if (!running) return;
+  frame++;
+  ctx.clearRect(0, 0, W, H);
+  ctx.fillStyle = '#cdefff';
+  ctx.fillRect(0, 0, W, H - 70);
+
+  drawGround();
+  dog.update();
+  dog.draw();
+
+  spawnTimer++;
+  if (spawnTimer > 80 - Math.min(40, Math.floor(score / 100))) {
+    spawnTimer = 0;
+    spawnObstacle();
+  }
+
+  for (let i = obstacles.length - 1; i >= 0; i--) {
+    const ob = obstacles[i];
+    ob.x -= gameSpeed;
+    ctx.drawImage(boneImg, ob.x, ob.y, ob.w, ob.h);
+    if (rectsIntersect(dog, ob)) gameOver();
+    if (ob.x + ob.w < -20) obstacles.splice(i, 1);
+  }
+
+  score++;
+  if (score >= highScore) {
+    highScore = score;
+    localStorage.setItem("highScore", highScore);
+  }
+  scoreEl.textContent = score;
+  highScoreEl.textContent = highScore;
+
+  if (score - lastSpeedUp >= 1000 && gameSpeed < 15) {
+    gameSpeed += 0.01;
+    lastSpeedUp = score;
+  }
+
+  requestAnimationFrame(loop);
+}
+
+// Điều khiển
+window.addEventListener('keydown',e=>{
+  if(e.code==='Space'){
+    e.preventDefault();
+    if(running){ 
+      dog.jump(); 
+    } else { 
+      reset();
+    }
+  }
+  if(e.key.toLowerCase()==='r') reset();
+});
+canvas.addEventListener('mousedown',()=>{if(running)dog.jump(); else reset();});
+canvas.addEventListener('touchstart',e=>{
+  e.preventDefault();
+  if(running)dog.jump(); else reset();
+});
+restartBtn.addEventListener('click',()=>reset());
+
+// Play nhạc khi người chơi bắt đầu
+window.addEventListener('click',()=>{ if(bgm.paused) bgm.play(); });
+window.addEventListener('keydown',()=>{ if(bgm.paused) bgm.play(); });
+
+// Resize: update scale
+window.addEventListener('resize',()=>{
+  scale = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--scale')) || 1;
+  dog.w = 64*scale;
+  dog.h = 64*scale;
+  dog.jumpForce = -12*scale;
+});
+
+requestAnimationFrame(loop);
+</script>
+</body>
+</html>
